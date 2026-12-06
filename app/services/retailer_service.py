@@ -77,3 +77,18 @@ def add_retailer_pincode(retailer_id: int, pincode: RetailerPincodeCreate):
             columns = [column.name for column in cur.description]
 
             return dict(zip(columns, row))
+        
+def is_retailer_serviceable(retailer_id: int, pincode: str):
+    query = """
+        SELECT is_serviceable
+        FROM retailer_serviceable_pincodes
+        WHERE retailer_id = %s
+          AND pincode = %s
+    """
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(query, (retailer_id, pincode))
+            row = cur.fetchone()
+
+            return row[0] if row else False

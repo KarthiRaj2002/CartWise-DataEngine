@@ -7,11 +7,17 @@ from app.services.product_service import (
     get_all_products,
     search_products,
 )
+from app.services.price_comparison_service import compare_product_prices
 from app.schemas.retailer import RetailerCreate, RetailerPincodeCreate
 from app.services.retailer_service import (
     create_retailer,
     get_all_retailers,
     add_retailer_pincode,
+)
+from app.schemas.price_observation import PriceObservationCreate
+from app.services.price_observation_service import (
+    create_price_observation,
+    get_price_observations,
 )
 
 app = FastAPI(
@@ -102,6 +108,8 @@ def search_product_catalogue(q: str):
             status_code=500,
             detail="Unable to search products",
         )
+
+
 @app.post("/api/v1/retailers")
 def register_retailer(retailer: RetailerCreate):
     try:
@@ -150,4 +158,76 @@ def register_retailer_pincode(
         raise HTTPException(
             status_code=400,
             detail=str(error),
+        )
+
+
+
+@app.post("/api/v1/price-observations")
+def add_price_observation(observation: PriceObservationCreate):
+    try:
+        price_observation = create_price_observation(observation)
+
+        return {
+            "success": True,
+            "price_observation": price_observation,
+        }
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=409,
+            detail=str(error),
+        )
+
+    except Exception as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error),
+        )
+
+
+
+@app.get("/api/v1/price-observations/{product_id}")
+def list_price_observations(
+    product_id: int,
+    pincode: str = None,
+):
+    try:
+        observations = get_price_observations(product_id, pincode)
+
+        return {
+            "success": True,
+            "count": len(observations),
+            "product_id": product_id,
+            "pincode": pincode,
+            "observations": observations,
+        }
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to retrieve price observations",
+        )
+
+@app.get("/api/v1/price-comparison/{product_id}")
+def compare_prices(
+    product_id: int,
+    pincode: str,
+):
+    if len(pincode) != 6 or not pincode.isdigit():
+        raise HTTPException(
+            status_code=400,
+            detail="Please provide a valid six-digit PIN code",
+        )
+
+    try:
+        result = compare_product_prices(product_id, pincode)
+
+        return {
+            "success": True,
+            "comparison": result,
+        }
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to compare product prices",
         )
