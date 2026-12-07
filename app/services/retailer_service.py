@@ -92,3 +92,18 @@ def is_retailer_serviceable(retailer_id: int, pincode: str):
             row = cur.fetchone()
 
             return row[0] if row else False
+        
+
+def is_retailer_active(retailer_id: int):
+    query = """
+        SELECT is_active
+        FROM retailers
+        WHERE id = %s
+    """
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(query, (retailer_id,))
+            row = cur.fetchone()
+
+            return row[0] if row else False

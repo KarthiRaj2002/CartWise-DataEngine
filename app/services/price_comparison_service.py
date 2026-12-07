@@ -1,6 +1,6 @@
-
 from app.db.database import get_connection
 from app.services.retailer_service import is_retailer_serviceable
+
 
 def calculate_price_summary(prices: list[float]):
     if not prices:
@@ -17,9 +17,7 @@ def calculate_price_summary(prices: list[float]):
     average_price = round(sum(prices) / len(prices), 2)
 
     potential_savings = (
-        round(highest_price - lowest_price, 2)
-        if len(prices) >= 2
-        else None
+        round(highest_price - lowest_price, 2) if len(prices) >= 2 else None
     )
 
     return {
@@ -28,6 +26,7 @@ def calculate_price_summary(prices: list[float]):
         "average_price": average_price,
         "potential_savings": potential_savings,
     }
+
 
 def compare_product_prices(product_id: int, pincode: str):
     query = """
@@ -43,6 +42,9 @@ def compare_product_prices(product_id: int, pincode: str):
             po.discount_amount,
             po.is_available,
             po.source,
+            po.verification_status,
+            po.reviewed_at,
+            po.verification_note,
             po.observed_at,
 
             CASE
@@ -80,14 +82,12 @@ def compare_product_prices(product_id: int, pincode: str):
             cur.execute(query, (product_id, pincode))
             columns = [column.name for column in cur.description]
 
-            observations = [
-                dict(zip(columns, row))
-                for row in cur.fetchall()
-            ]
+            observations = [dict(zip(columns, row)) for row in cur.fetchall()]
 
     # Keep only retailers that serve the requested PIN code.
     observations = [
-        item for item in observations
+        item
+        for item in observations
         if is_retailer_serviceable(item["retailer_id"], pincode)
     ]
 
@@ -95,11 +95,10 @@ def compare_product_prices(product_id: int, pincode: str):
     available_prices = [
         item
         for item in observations
-        if (
-            item["is_available"]
-            and item["freshness_status"] == "fresh"
-            and not item["is_test_data"]
-        )
+        if item["is_available"]
+        and item["freshness_status"] == "fresh"
+        and not item["is_test_data"]
+        and item["verification_status"] == "verified"
     ]
 
     available_prices.sort(key=lambda item: item["selling_price"])
@@ -107,30 +106,34 @@ def compare_product_prices(product_id: int, pincode: str):
     stale_prices = [
         item
         for item in observations
-        if (
-            item["is_available"]
-            and item["freshness_status"] == "stale"
-            and not item["is_test_data"]
-        )
+        if item["is_available"]
+        and item["freshness_status"] == "stale"
+        and not item["is_test_data"]
+        and item["verification_status"] == "verified"
     ]
 
-    test_data = [
-        item for item in observations
-        if item["is_test_data"]
-    ]
-
-    unavailable_retailers = [
+    test_data = [item for item in observations if item["is_test_data"]]
+    pending_observations = [
         item
         for item in observations
-        if not item["is_available"] and not item["is_test_data"]
+        if item["verification_status"] == "pending" and not item["is_test_data"]
     ]
+
+    rejected_observations = [
+        item
+        for item in observations
+        if item["verification_status"] == "rejected" and not item["is_test_data"]
+    ]
+    unavailable_retailers = [
+        item for item in observations
+        if not item["is_available"]
+        and not item["is_test_data"]
+        and item["verification_status"] == "verified"
+]
 
     cheapest = available_prices[0] if available_prices else None
 
-    prices_only = [
-        float(item["selling_price"])
-        for item in available_prices
-    ]
+    prices_only = [float(item["selling_price"]) for item in available_prices]
 
     summary = calculate_price_summary(prices_only)
 
@@ -144,5 +147,8 @@ def compare_product_prices(product_id: int, pincode: str):
         "prices": available_prices,
         "stale_prices": stale_prices,
         "test_data_observations": test_data,
+        "pending_observations": pending_observations,
+        "rejected_observations": rejected_observations,
         "unavailable_retailers": unavailable_retailers,
     }
+

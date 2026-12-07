@@ -1,8 +1,5 @@
-
 from app.db.database import get_connection
 from app.schemas.price_observation import PriceObservationCreate
-
-
 
 
 def create_price_observation(observation: PriceObservationCreate):
@@ -68,9 +65,7 @@ def create_price_observation(observation: PriceObservationCreate):
             existing_row = cur.fetchone()
 
             if existing_row is None:
-                raise RuntimeError(
-                    "Could not retrieve the existing price observation"
-                )
+                raise RuntimeError("Could not retrieve the existing price observation")
 
             columns = [column.name for column in cur.description]
             existing = dict(zip(columns, existing_row))
@@ -97,13 +92,9 @@ def create_price_observation(observation: PriceObservationCreate):
                 observation.observed_at is not None
                 and existing["observed_at"] != observation.observed_at
             ):
-                raise ValueError(
-                    "Idempotency key already exists with different data"
-                )
+                raise ValueError("Idempotency key already exists with different data")
 
             return existing
-
-
 
 
 def get_price_observations(product_id: int, pincode: str = None):
@@ -112,7 +103,11 @@ def get_price_observations(product_id: int, pincode: str = None):
             po.*,
             p.product_name,
             p.brand,
-            r.retailer_name
+            r.retailer_name,
+            CASE
+                WHEN po.source = 'manual_test' THEN TRUE
+                ELSE FALSE
+            END AS is_test_data
         FROM price_observations po
         JOIN products p ON po.product_id = p.id
         JOIN retailers r ON po.retailer_id = r.id

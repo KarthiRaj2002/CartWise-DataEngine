@@ -19,6 +19,11 @@ CREATE TABLE IF NOT EXISTS price_observations (
     source VARCHAR(100) NOT NULL,
     source_reference TEXT,
 
+    verification_status VARCHAR(20) NOT NULL DEFAULT 'pending',
+
+    reviewed_at TIMESTAMPTZ,
+    verification_note TEXT,
+
     observed_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
 
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,

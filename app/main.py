@@ -1,4 +1,5 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Header, Depends
+import secrets
 from app.db.database import test_database_connection
 from app.core.config import settings
 from app.schemas.product import ProductCreate, ProductResponse
@@ -13,12 +14,39 @@ from app.services.retailer_service import (
     create_retailer,
     get_all_retailers,
     add_retailer_pincode,
+    is_retailer_active,
+    is_retailer_serviceable,
 )
-from app.schemas.price_observation import PriceObservationCreate
+from app.schemas.price_observation import (
+    PublicPriceObservationCreate,
+    PriceObservationReview,
+    PriceObservationListResponse,
+    PriceObservationCreateResponse,
+    PriceComparisonResponse,
+)
 from app.services.price_observation_service import (
     create_price_observation,
     get_price_observations,
 )
+from app.services.verification_service import review_price_observation
+
+def verify_admin_key(x_admin_api_key: str = Header(...)):
+    if not settings.ADMIN_API_KEY:
+        raise HTTPException(
+            status_code=503,
+            detail="Admin authentication is not configured",
+        )
+
+    if not secrets.compare_digest(
+        x_admin_api_key,
+        settings.ADMIN_API_KEY,
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid admin API key",
+        )
+
+    return True
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -161,16 +189,34 @@ def register_retailer_pincode(
         )
 
 
-
-@app.post("/api/v1/price-observations")
-def add_price_observation(observation: PriceObservationCreate):
+@app.post(
+    "/api/v1/price-observations",
+    response_model=PriceObservationCreateResponse,
+)
+def add_price_observation(observation: PublicPriceObservationCreate):
     try:
+        if not is_retailer_active(observation.retailer_id):
+            raise HTTPException(
+                status_code=404,
+                detail="Retailer does not exist or is inactive",
+            )
+        if not is_retailer_serviceable(
+            observation.retailer_id,
+            observation.pincode,
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="Retailer does not deliver to this pincode",
+            )
         price_observation = create_price_observation(observation)
 
         return {
             "success": True,
             "price_observation": price_observation,
         }
+
+    except HTTPException:
+        raise
 
     except ValueError as error:
         raise HTTPException(
@@ -185,8 +231,10 @@ def add_price_observation(observation: PriceObservationCreate):
         )
 
 
-
-@app.get("/api/v1/price-observations/{product_id}")
+@app.get(
+    "/api/v1/price-observations/{product_id}",
+    response_model=PriceObservationListResponse,
+)
 def list_price_observations(
     product_id: int,
     pincode: str = None,
@@ -207,7 +255,11 @@ def list_price_observations(
             detail="Unable to retrieve price observations",
         )
 
-@app.get("/api/v1/price-comparison/{product_id}")
+
+@app.get(
+    "/api/v1/price-comparison/{product_id}",
+    response_model=PriceComparisonResponse,
+)
 def compare_prices(
     product_id: int,
     pincode: str,
@@ -230,4 +282,40 @@ def compare_prices(
         raise HTTPException(
             status_code=500,
             detail="Unable to compare product prices",
+        )
+
+@app.patch(
+    "/api/v1/price-observations/{observation_id}/review",
+)
+def review_observation(
+    observation_id: int,
+    review: PriceObservationReview,
+    authorized: bool = Depends(verify_admin_key),
+):
+    try:
+        result = review_price_observation(
+            observation_id=observation_id,
+            status=review.status,
+            verification_note=review.verification_note,
+        )
+
+        if result is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Pending community observation not found or already reviewed",
+            )
+
+        return {
+            "success": True,
+            "message": f"Price observation {review.status}",
+            "price_observation": result,
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to review price observation",
         )
