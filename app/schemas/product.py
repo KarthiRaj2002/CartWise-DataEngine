@@ -10,6 +10,8 @@ class ProductCreate(BaseModel):
 
     category: Optional[str] = None
     subcategory: Optional[str] = None
+    category_id: Optional[int] = Field(None, gt=0)
+    subcategory_id: Optional[int] = Field(None, gt=0)
 
     quantity_value: Optional[Decimal] = None
     quantity_unit: Optional[str] = None
