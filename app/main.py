@@ -1,7 +1,10 @@
 
 from fastapi import FastAPI, HTTPException, Header, Depends, Query
 import secrets
-
+from app.services.ingestion_service import (
+    import_open_food_facts_products,
+    import_open_food_facts_by_barcode,
+)
 from app.db.database import test_database_connection
 from app.core.config import settings
 
@@ -511,3 +514,53 @@ def edit_subcategory(
         )
 
     return result
+
+# -----------------------------
+# DATA INGESTION API
+# -----------------------------
+
+@app.post("/api/v1/ingestion/open-food-facts")
+def ingest_open_food_facts(
+    query: str = Query(..., min_length=2, max_length=100),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=100),
+    authorized: bool = Depends(verify_admin_key),
+):
+    try:
+        result = import_open_food_facts_products(
+            query=query,
+            page=page,
+            page_size=page_size,
+        )
+
+        return result
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error),
+        )
+
+    except Exception:
+        raise HTTPException(
+            status_code=502,
+            detail="Open Food Facts ingestion failed",
+        )
+        
+@app.post("/api/v1/ingestion/open-food-facts/barcode")
+def ingest_open_food_facts_barcode(
+    barcode: str = Query(..., min_length=8, max_length=14),
+    authorized: bool = Depends(verify_admin_key),
+):
+    try:
+        result = import_open_food_facts_by_barcode(barcode)
+        return result
+
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+    except Exception:
+        raise HTTPException(
+            status_code=502,
+            detail="Open Food Facts barcode ingestion failed",
+        )
