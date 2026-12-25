@@ -7,6 +7,9 @@ from app.collectors.open_food_facts import (
     get_product_by_barcode,
 )
 
+from app.services.external_category_mapping_service import (
+    get_external_category_mapping,
+)
 
 def parse_product_quantity(quantity: str | None):
     """Convert quantities such as '400.0 g' into value and unit."""
@@ -28,6 +31,7 @@ def parse_product_quantity(quantity: str | None):
     return value, unit
 
 
+
 def import_open_food_facts_products(
     query: str,
     page: int = 1,
@@ -42,6 +46,8 @@ def import_open_food_facts_products(
     imported = 0
     skipped = 0
     errors = []
+    mapped = 0
+    unmapped = 0
 
     with get_connection() as conn:
         with conn.cursor() as cur:
@@ -54,12 +60,35 @@ def import_open_food_facts_products(
                     skipped += 1
                     continue
 
-                quantity_value, quantity_unit = parse_product_quantity(
-                    product.get("quantity")
-                )
-
                 try:
                     cur.execute("SAVEPOINT product_import")
+
+                    quantity_value, quantity_unit = parse_product_quantity(
+                        product.get("quantity")
+                    )
+
+                    category_mapping = None
+
+                    if product.get("category"):
+                        category_mapping = get_external_category_mapping(
+                            "open_food_facts",
+                            product.get("category"),
+                        )
+
+                    category_id = (
+                        category_mapping["category_id"]
+                        if category_mapping else None
+                    )
+
+                    subcategory_id = (
+                        category_mapping["subcategory_id"]
+                        if category_mapping else None
+                    )
+
+                    subcategory_name = (
+                        category_mapping["subcategory_name"]
+                        if category_mapping else None
+                    )
 
                     cur.execute(
                         """
@@ -69,6 +98,8 @@ def import_open_food_facts_products(
                             brand,
                             category,
                             subcategory,
+                            category_id,
+                            subcategory_id,
                             quantity_value,
                             quantity_unit,
                             image_url,
@@ -76,8 +107,8 @@ def import_open_food_facts_products(
                             source_product_id
                         )
                         VALUES (
-                            %s, %s, %s, %s, NULL,
-                            %s, %s, %s, %s, %s
+                            %s, %s, %s, %s, %s,
+                            %s, %s, %s, %s, %s, %s, %s
                         )
                         ON CONFLICT (barcode)
                         WHERE barcode IS NOT NULL
@@ -90,6 +121,19 @@ def import_open_food_facts_products(
                             category = COALESCE(
                                 EXCLUDED.category, products.category
                             ),
+                            subcategory = CASE
+                                WHEN EXCLUDED.category_id IS NOT NULL
+                                THEN EXCLUDED.subcategory
+                                ELSE products.subcategory
+                            END,
+                            category_id = COALESCE(
+                                EXCLUDED.category_id, products.category_id
+                            ),
+                            subcategory_id = CASE
+                                WHEN EXCLUDED.category_id IS NOT NULL
+                                THEN EXCLUDED.subcategory_id
+                                ELSE products.subcategory_id
+                            END,
                             quantity_value = COALESCE(
                                 EXCLUDED.quantity_value,
                                 products.quantity_value
@@ -111,6 +155,9 @@ def import_open_food_facts_products(
                             product_name,
                             product.get("brand"),
                             product.get("category"),
+                            subcategory_name,
+                            category_id,
+                            subcategory_id,
                             quantity_value,
                             quantity_unit,
                             product.get("image_url"),
@@ -121,6 +168,11 @@ def import_open_food_facts_products(
 
                     cur.fetchone()
                     imported += 1
+
+                    if category_mapping:
+                        mapped += 1
+                    else:
+                        unmapped += 1
 
                     cur.execute("RELEASE SAVEPOINT product_import")
 
@@ -138,9 +190,13 @@ def import_open_food_facts_products(
         "source": "open_food_facts",
         "fetched": len(external_products),
         "imported": imported,
+        "mapped": mapped,
+        "unmapped": unmapped,
         "skipped": skipped,
         "errors": errors,
     }
+
+
 
 
 def import_open_food_facts_by_barcode(barcode: str):
@@ -157,6 +213,30 @@ def import_open_food_facts_by_barcode(barcode: str):
         product.get("quantity")
     )
 
+    # Find a matching CartWise category for the external category.
+    category_mapping = None
+
+    if product.get("category"):
+        category_mapping = get_external_category_mapping(
+            "open_food_facts",
+            product.get("category"),
+        )
+
+    category_id = (
+        category_mapping["category_id"]
+        if category_mapping else None
+    )
+
+    subcategory_id = (
+        category_mapping["subcategory_id"]
+        if category_mapping else None
+    )
+
+    mapped_subcategory_name = (
+        category_mapping["subcategory_name"]
+        if category_mapping else None
+    )
+
     try:
         with get_connection() as conn:
             with conn.cursor() as cur:
@@ -168,6 +248,8 @@ def import_open_food_facts_by_barcode(barcode: str):
                         brand,
                         category,
                         subcategory,
+                        category_id,
+                        subcategory_id,
                         quantity_value,
                         quantity_unit,
                         image_url,
@@ -175,8 +257,8 @@ def import_open_food_facts_by_barcode(barcode: str):
                         source_product_id
                     )
                     VALUES (
-                        %s, %s, %s, %s, NULL,
-                        %s, %s, %s, %s, %s
+                        %s, %s, %s, %s, %s,
+                        %s, %s, %s, %s, %s, %s, %s
                     )
                     ON CONFLICT (barcode)
                     WHERE barcode IS NOT NULL
@@ -188,6 +270,15 @@ def import_open_food_facts_by_barcode(barcode: str):
                         ),
                         category = COALESCE(
                             EXCLUDED.category, products.category
+                        ),
+                        subcategory = COALESCE(
+                            EXCLUDED.subcategory, products.subcategory
+                        ),
+                        category_id = COALESCE(
+                            EXCLUDED.category_id, products.category_id
+                        ),
+                        subcategory_id = COALESCE(
+                            EXCLUDED.subcategory_id, products.subcategory_id
                         ),
                         quantity_value = COALESCE(
                             EXCLUDED.quantity_value,
@@ -210,6 +301,9 @@ def import_open_food_facts_by_barcode(barcode: str):
                         product["product_name"],
                         product.get("brand"),
                         product.get("category"),
+                        mapped_subcategory_name,
+                        category_id,
+                        subcategory_id,
                         quantity_value,
                         quantity_unit,
                         product.get("image_url"),
@@ -233,5 +327,8 @@ def import_open_food_facts_by_barcode(barcode: str):
         "success": True,
         "message": "Product imported or updated successfully",
         "product_id": result[0],
+        "category_mapping_found": category_mapping is not None,
+        "category_mapping": category_mapping,
         "product": product,
     }
+

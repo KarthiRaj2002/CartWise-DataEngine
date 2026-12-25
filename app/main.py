@@ -17,6 +17,15 @@ from app.services.product_service import (
     
 )
 
+from app.schemas.external_category_mapping import (
+    ExternalCategoryMappingCreate,
+)
+
+from app.services.external_category_mapping_service import (
+    create_external_category_mapping,
+    get_external_category_mapping,
+)
+
 from app.services.price_comparison_service import compare_product_prices
 
 from app.schemas.retailer import RetailerCreate, RetailerPincodeCreate
@@ -563,4 +572,58 @@ def ingest_open_food_facts_barcode(
         raise HTTPException(
             status_code=502,
             detail="Open Food Facts barcode ingestion failed",
+        )
+        
+
+# -----------------------------
+# EXTERNAL CATEGORY MAPPING API
+# -----------------------------
+
+@app.post("/api/v1/category-mappings")
+def add_external_category_mapping(
+    mapping: ExternalCategoryMappingCreate,
+    authorized: bool = Depends(verify_admin_key),
+):
+    try:
+        result = create_external_category_mapping(mapping)
+
+        return {
+            "success": True,
+            "mapping": result,
+        }
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error),
+        )
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to create category mapping",
+        )
+
+
+@app.get("/api/v1/category-mappings/lookup")
+def lookup_external_category_mapping(
+    source: str = Query(..., min_length=2),
+    external_category: str = Query(..., min_length=2),
+):
+    try:
+        result = get_external_category_mapping(
+            source,
+            external_category,
+        )
+
+        return {
+            "success": True,
+            "found": result is not None,
+            "mapping": result,
+        }
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to retrieve category mapping",
         )
